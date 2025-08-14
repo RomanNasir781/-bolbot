@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>Ahmad Nasir — BolBot</title>
+<style>
+  :root{
+    --bg:#0b0f17; --panel:#121827; --muted:#1b2336; --text:#e6ecff; --sub:#9fb0d6;
+    --brand:#6ee7ff; --accent:#7c4dff; --ok:#20c997; --warn:#f59e0b; --err:#ef4444;
+    --ring:rgba(110,231,255,.3);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:radial-gradient(1200px 1200px at 10% -10%,#0f172a 15%,#0b0f17 55%) fixed;
+    color:var(--text); font:16px/1.5 system-ui, -apple-system, Segoe UI, Roboto, Noto Sans, Ubuntu, Cantarell, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji";
+  }
+  .wrap{max-width:920px;margin:0 auto;padding:20px}
+  header{display:flex;gap:16px;align-items:center;margin:10px 0 20px}
+  .miclogo{width:42px;height:42px;border-radius:14px;background:linear-gradient(140deg,var(--brand),var(--accent));box-shadow:0 0 0 6px var(--ring)}
+  h1{margin:0;font-size:clamp(22px,5vw,36px);font-weight:800;letter-spacing:.2px}
+  .sub{color:var(--sub);max-width:38ch}
+  .pillbar{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 6px}
+  .pill{font-size:12px;padding:6px 10px;border-radius:999px;background:var(--muted);color:var(--sub)}
+  .pill.ok{background:#0f2b22;color:#9af0c8;border:1px solid #144b3b}
+  .pill.warn{background:#2a230f;color:#ffd38a;border:1px solid #4a3a11}
+  .panel{background:rgba(255,255,255,.02);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.06);border-radius:16px}
+  .chat{padding:12px}
+  .bubble{
+    background:var(--panel);border:1px solid rgba(255,255,255,.06);border-radius:14px;padding:14px;
+    box-shadow:0 8px 30px rgba(0,0,0,.25);white-space:pre-wrap;word-wrap:break-word
+  }
+  .bubble.user{border-color:rgba(110,231,255,.25);box-shadow:0 6px 24px rgba(110,231,255,.07)}
+  .bubble.bot{border-color:rgba(124,77,255,.25)}
+  .row{display:flex;gap:10px;align-items:center;margin-top:10px}
+  .input{
+    flex:1; padding:14px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.08);
+    background:var(--panel); color:var(--text);outline:none; min-height:52px;
+  }
+  .input:focus{border-color:rgba(110,231,255,.35);box-shadow:0 0 0 4px var(--ring)}
+  .btn{
+    cursor:pointer; border:0; border-radius:12px; padding:12px 16px; min-width:84px;
+    color:#07121a; font-weight:700; background:linear-gradient(140deg,var(--brand),#7dd3fc);
+    box-shadow:0 8px 24px rgba(110,231,255,.25);
+  }
+  .btn:disabled{opacity:.55;filter:grayscale(.2);cursor:not-allowed}
+  .iconbtn{width:52px;height:52px;border-radius:12px;border:1px solid rgba(255,255,255,.08);background:var(--panel);color:var(--text)}
+  .row2{display:flex;gap:10px;align-items:center;margin:10px 0 6px}
+  .tog{display:flex;align-items:center;gap:8px;color:var(--sub);font-size:13px}
+  .visually-hidden{position:absolute;left:-9999px}
+  @media (max-width:520px){
+    .row{gap:8px}
+    .iconbtn{width:50px;height:50px}
+    .btn{min-width:72px;padding:12px}
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="miclogo" aria-hidden="true"></div>
+      <div>
+        <h1>Ahmad Nasir — BolBot</h1>
+        <p class="sub">Speak or type. Bot replies with text + voice. Understands Roman Urdu + English and
+          answers in the same language.</p>
+        <div class="pillbar" id="pillbar">
+          <span class="pill" id="p-mic">Mic: …</span>
+          <span class="pill" id="p-tts">TTS: …</span>
+          <span class="pill" id="p-srv">Server: …</span>
+        </div>
+      </div>
+    </header>
+
+    <section class="panel chat" id="chatbox" aria-live="polite" aria-label="Chat messages">
+      <!-- messages will be injected here -->
+    </section>
+
+    <div class="row2">
+      <label class="tog">
+        <input type="checkbox" id="chkVoice" checked />
+        🔊 Voice reply
+      </label>
+      <label class="tog">
+        <input type="checkbox" id="chkAutoLang" checked />
+        🌐 Auto language (reply same as user)
+      </label>
+      <span class="tog" id="latency"></span>
+    </div>
+
+    <div class="row">
+      <textarea class="input" id="prompt" placeholder="Type or use mic…" rows="2"></textarea>
+      <button class="iconbtn" id="btnMic" title="Hold to talk (press & hold)">🎙️</button>
+      <button class="btn" id="btnSend">Send</button>
+    </div>
+
+    <p class="sub" style="margin-top:12px">
+      Tip: Press & hold the mic, speak, then release to send. Or type and tap Send.
+    </p>
+  </div>
+
+<script>
+/*****************************************************************
+ * CONFIG — put your tunnel URL here (no trailing slash)
+ *****************************************************************/
+const BACKEND = "YOUR_TUNNEL_URL_HERE"; // e.g. https://hawk-sandy-ellis-consent.trycloudflare.com
+
+/*****************************************************************
+ * System prompt (instruction to the model)
+ *****************************************************************/
+const SYS_PROMPT =
+  "You are BolBot. Understand Roman Urdu and English. " +
+  "Reply briefly. If the user speaks Roman Urdu, reply in Roman Urdu. " +
+  "If the user uses English, reply in English. Keep answers concise.";
+
+/*****************************************************************
+ * Small helpers
+ *****************************************************************/
+const $ = sel => document.querySelector(sel);
+const chatbox = $("#chatbox");
+const pills = { mic: $("#p-mic"), tts: $("#p-tts"), srv: $("#p-srv") };
+const say = (text) => {
+  if (!$("#chkVoice").checked) return;
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 1.02; u.pitch = 1.0; u.lang = detectLang(text);
+    speechSynthesis.cancel(); // stop any previous speech
+    speechSynthesis.speak(u);
+  } catch (e) {}
+};
+const detectLang = (s) => {
+  // naive: if there are many non-ASCII letters assume urdu-ish; otherwise English
+  const ascii = s.replace(/[^\x00-\x7F]/g, "");
+  const isEnglishLike = ascii.length / Math.max(1, s.length) > 0.9;
+  return isEnglishLike ? "en-US" : "ur-PK";
+};
+const addMsg = (role, text) => {
+  const b = document.createElement("div");
+  b.className = "bubble " + (role === "user" ? "user" : "bot");
+  b.textContent = text;
+  chatbox.appendChild(b);
+  chatbox.scrollTo({ top: chatbox.scrollHeight, behavior: "smooth" });
+};
+const pill = (el, label, ok=false, warn=false) => {
+  el.textContent = label;
+  el.className = "pill" + (ok ? " ok" : warn ? " warn" : "");
+};
+
+/*****************************************************************
+ * Speech-to-Text (press & hold)
+ *****************************************************************/
+let rec, recognizing = false, partial = "";
+(function initSTT(){
+  const Mic = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Mic) { pill(pills.mic,"Mic: not supported",false,true); return; }
+  rec = new Mic(); rec.lang = "en-US"; rec.continuous = true; rec.interimResults = true;
+
+  $("#btnMic").addEventListener("mousedown", startRec);
+  $("#btnMic").addEventListener("touchstart", startRec, {passive:true});
+  ["mouseup","mouseleave","touchend","touchcancel"].forEach(ev =>
+    $("#btnMic").addEventListener(ev, stopRec));
+
+  rec.onresult = (e)=>{
+    let finalText = "";
+    partial = "";
+    for (let i=e.resultIndex;i<e.results.length;i++){
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) finalText += t;
+      else partial += t;
+    }
+    $("#prompt").value = (finalText || partial).trim();
+  };
+  rec.onstart = ()=>pill(pills.mic,"Mic: recording…",true,false);
+  rec.onend = ()=>pill(pills.mic,"Mic: ready",true,false);
+  pill(pills.mic,"Mic: ready",true,false);
+
+  function startRec(){ if (recognizing) return; recognizing=true; try{ rec.start(); }catch{} }
+  function stopRec(){ if (!recognizing) return; recognizing=false; try{ rec.stop(); }catch{} }
+})();
+
+/*****************************************************************
+ * Backend check
+ *****************************************************************/
+(async function ping(){
+  if (!BACKEND){ pill(pills.srv,"Server: not set",false,true); return; }
+  try{
+    // Quick HEAD-ish ping via OPTIONS (llama.cpp allows CORS on /completion)
+    const r = await fetch(BACKEND + "/completion", { method:"OPTIONS" });
+    pill(pills.srv, r.ok ? "Server: ok" : "Server: ? " + r.status, r.ok, !r.ok);
+  }catch(e){ pill(pills.srv,"Server: offline",false,true); }
+})();
+
+/*****************************************************************
+ * TTS capability pill
+ *****************************************************************/
+(function ttsReady(){
+  if ("speechSynthesis" in window) pill(pills.tts,"TTS: ok",true,false);
+  else pill(pills.tts,"TTS: none",false,true);
+})();
+
+/*****************************************************************
+ * Send logic (non-streaming for simplicity)
+ *****************************************************************/
+const btnSend = $("#btnSend");
+btnSend.addEventListener("click", sendNow);
+$("#prompt").addEventListener("keydown", (e)=>{
+  if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); sendNow(); }
+});
+
+async function sendNow(){
+  const user = $("#prompt").value.trim();
+  if (!user) return;
+
+  addMsg("user", user);
+  $("#prompt").value = "";
+  btnSend.disabled = true;
+
+  const t0 = performance.now();
+  try{
+    // Build prompt (simple instruct -> user -> assistant)
+    const useSameLang = $("#chkAutoLang").checked;
+    const sys = SYS_PROMPT + (useSameLang ? "" : " Always reply in English.");
+    const merged = `<|system|>${sys}\n<|user|>${user}\n<|assistant|>`;
+
+    const body = {
+      prompt: merged,
+      n_predict: 192,
+      temperature: 0.7,
+      stop: ["<|user|>","</s>"],
+      cache_prompt: true,
+      stream: false
+    };
+
+    const res = await fetch(BACKEND + "/completion", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify(body)
+    });
+
+    if (!res.ok){
+      const txt = await res.text();
+      throw new Error("HTTP "+res.status+" – "+txt.slice(0,160));
+    }
+
+    const data = await res.json();
+    // llama.cpp /completion returns {content:"..."} (plus lots of fields)
+    const answer = (data && data.content) ? data.content.trim() :
+                   (Array.isArray(data) && data[0]?.content) ? data[0].content.trim() :
+                   JSON.stringify(data).slice(0,800);
+
+    const t1 = performance.now();
+    $("#latency").textContent = "⏱ " + Math.round(t1 - t0) + " ms";
+    addMsg("bot", answer);
+    say(answer);
+  }catch(err){
+    addMsg("bot", "⚠️ Error: " + (err.message || err));
+  }finally{
+    btnSend.disabled = false;
+  }
+}
+</script>
+</body>
+</html>
